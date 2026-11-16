@@ -1068,3 +1068,4 @@ a.panel:hover, .kpi:hover { border-color: var(--line); transform: translateY(-1p
 .rp-table tr:hover .rp-clamp, .rp-table tr:focus-within .rp-clamp { -webkit-line-clamp: unset; }
 .rp-missing td { color: #d9534f; background: color-mix(in srgb, #d9534f 6%, transparent); }
 .rp-today td { color: var(--muted); }
+.hl-real { width: 56px; text-align: right; }
