@@ -21,6 +21,8 @@ const str = (f: FormData, k: string) => {
 const slugify = (s: string) =>
   s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+const asSegment = (v: string | null) => (v === 'consulting' || v === 'fractal' ? v : 'b2b');
+
 function refresh() {
   revalidatePath('/', 'layout');
 }
@@ -62,7 +64,7 @@ export async function createClientAccount(form: FormData) {
   const { error } = await sb.from('organizations').insert({
     parent_id: agency?.id, kind: 'client', name, slug,
     status: str(form, 'status') ?? 'onboarding',
-    segment: str(form, 'segment') === 'consulting' ? 'consulting' : 'b2b',
+    segment: asSegment(str(form, 'segment')),
     vertical: asVertical(str(form, 'vertical')),
     offer: str(form, 'offer'),
     contact_name: str(form, 'contact_name'),
@@ -85,7 +87,7 @@ export async function updateClientAccount(form: FormData) {
     name: str(form, 'name'),
     status: str(form, 'status'),
     ...(form.has('vertical') ? { vertical: asVertical(str(form, 'vertical')) } : {}),
-    ...(str(form, 'segment') ? { segment: str(form, 'segment') === 'consulting' ? 'consulting' : 'b2b' } : {}),
+    ...(str(form, 'segment') ? { segment: asSegment(str(form, 'segment')) } : {}),
     offer: str(form, 'offer'),
     program_month: month ? Number(month) : null,
     start_date: str(form, 'start_date'),
@@ -538,6 +540,8 @@ export async function saveBrain(orgId: string, patch: Record<string, string>) {
   if (DEMO) return;
   const v = await requireViewer();
   const sb = await supabaseServer();
+  // Las claves fx.* (estado del recorrido del programa Fractal) solo las escribe el servidor o el equipo
+  if (!v.isStaff) patch = Object.fromEntries(Object.entries(patch).filter(([k]) => !k.startsWith('fx.')));
   const { data: cur } = await sb.from('client_brain').select('data').eq('org_id', orgId).maybeSingle();
   const data = { ...((cur?.data as Record<string, string>) ?? {}), ...patch };
   const { error } = await sb.from('client_brain').upsert({ org_id: orgId, data, updated_at: new Date().toISOString(), updated_by: v.id ?? null });
@@ -603,4 +607,104 @@ export async function disconnectAiKey(orgId: string) {
   const { deleteAiKey } = await import('./aikeys');
   await deleteAiKey(orgId);
   refresh();
+}
+
+// ---------- Programa Fractal: bienvenida, diagnóstico y check-ins ----------
+
+async function fxPatch(orgId: string, patch: Record<string, string>) {
+  const admin = supabaseAdmin();
+  const { data: cur } = await admin.from('client_brain').select('data').eq('org_id', orgId).maybeSingle();
+  const { error } = await admin.from('client_brain').upsert({ org_id: orgId, data: { ...((cur?.data as Record<string, string>) ?? {}), ...patch }, updated_at: new Date().toISOString() });
+  if (error) throw new Error(error.message);
+  return { ...((cur?.data as Record<string, string>) ?? {}), ...patch };
+}
+
+/** Cierra la bienvenida: guarda los datos básicos y los acuerdos aceptados. */
+export async function completeOnboarding(orgId: string, fields: Record<string, string>) {
+  if (DEMO) return;
+  await canManageOrg(orgId);
+  const clean = Object.fromEntries(Object.entries(fields).filter(([k]) => k.startsWith('onb.')).map(([k, v]) => [k, String(v).slice(0, 500)]));
+  await fxPatch(orgId, { ...clean, 'fx.onboarding_at': new Date().toISOString() });
+  const nombre = clean['onb.nombre'];
+  if (nombre) await supabaseAdmin().from('organizations').update({ contact_name: nombre.split(' ')[0] }).eq('id', orgId).is('contact_name', null);
+  refresh();
+}
+
+/** Envía el diagnóstico: la IA escribe el borrador y el equipo lo revisa antes de publicarlo. */
+export async function submitDiagnostico(orgId: string): Promise<{ ok: boolean; error?: string }> {
+  if (DEMO) return { ok: true };
+  await canManageOrg(orgId);
+  const { dxMissing } = await import('./fractal');
+  const { data: cur } = await supabaseAdmin().from('client_brain').select('data').eq('org_id', orgId).maybeSingle();
+  const missing = dxMissing((cur?.data as Record<string, string>) ?? {});
+  if (missing.length) return { ok: false, error: `Te faltan ${missing.length} ${missing.length === 1 ? 'respuesta' : 'respuestas'}. La primera: "${missing[0].field.label}".` };
+  await fxPatch(orgId, { 'fx.dx_submitted_at': new Date().toISOString(), 'fx.dx_status': 'generando' });
+  const { generateDiagnostico } = await import('./fractal-ai');
+  after(() => generateDiagnostico(orgId).then(() => undefined));
+  refresh();
+  return { ok: true };
+}
+
+/** Equipo: vuelve a escribir el borrador del diagnóstico con la IA. */
+export async function regenerateDiagnostico(orgId: string): Promise<{ ok: boolean; error?: string }> {
+  if (DEMO) return { ok: true };
+  await requireStaff();
+  const { generateDiagnostico } = await import('./fractal-ai');
+  const r = await generateDiagnostico(orgId);
+  refresh();
+  return r;
+}
+
+/** Equipo: guarda cambios al borrador (prioridad, cuello de botella, pasos) sin publicarlo. */
+export async function saveDiagnosticoDraft(orgId: string, edits: { prioridad?: string; cuello?: string; situacion?: string; pasos?: string[]; meta_90?: string; ruta?: string }) {
+  if (DEMO) return;
+  await requireStaff();
+  const { parsePlan, planMarkdown, ROUTES } = await import('./fractal');
+  const admin = supabaseAdmin();
+  const { data: cur } = await admin.from('client_brain').select('data').eq('org_id', orgId).maybeSingle();
+  const d = (cur?.data as Record<string, string>) ?? {};
+  const plan = parsePlan(d['fx.dx_plan']);
+  if (!plan) throw new Error('Todavía no hay un borrador');
+  const next = { ...plan, ...Object.fromEntries(Object.entries(edits).filter(([, v]) => v !== undefined)) } as typeof plan;
+  if (!ROUTES.some((r) => r.k === next.ruta)) next.ruta = plan.ruta;
+  await fxPatch(orgId, { 'fx.dx_plan': JSON.stringify(next), 'fx.route': next.ruta });
+  await admin.from('documents').update({ body_md: planMarkdown(next, d) }).eq('org_id', orgId).eq('kind', 'diagnostico').like('title', 'Tu diagnóstico%');
+  refresh();
+}
+
+/** Equipo: publica el diagnóstico y crea el roadmap de 90 días. */
+export async function publishDiagnosticoAction(orgId: string): Promise<{ ok: boolean; error?: string }> {
+  if (DEMO) return { ok: true };
+  await requireStaff();
+  try {
+    const { publishDiagnostico } = await import('./fractal-ai');
+    await publishDiagnostico(orgId);
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Check-in semanal del alumno. Se guarda en la Biblioteca con la respuesta de la IA. */
+export async function saveCheckin(orgId: string, answers: { label: string; value: string }[]): Promise<{ ok: boolean; reply?: string | null; error?: string }> {
+  if (DEMO) return { ok: true, reply: null };
+  await canManageOrg(orgId);
+  const list = answers.map((a) => ({ label: String(a.label).slice(0, 200), value: String(a.value ?? '').trim().slice(0, 2000) })).filter((a) => a.value);
+  if (list.length < 3) return { ok: false, error: 'Completá al menos tres respuestas.' };
+  const admin = supabaseAdmin();
+  const { data: org } = await admin.from('organizations').select('start_date').eq('id', orgId).single();
+  const week = org?.start_date ? Math.max(1, Math.floor((Date.now() - new Date(org.start_date + 'T12:00:00').getTime()) / (7 * 864e5)) + 1) : null;
+  const { checkinReply } = await import('./fractal-ai');
+  const reply = await checkinReply(orgId, list, week);
+  const fecha = new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long' });
+  const body = [...list.flatMap((a) => [`**${a.label}**`, a.value, '']), ...(reply ? ['---', '', reply] : [])].join('\n');
+  const { error } = await admin.from('documents').insert({
+    org_id: orgId, kind: 'reporte', visible_to_client: true,
+    title: `Check-in${week ? ` · semana ${week}` : ''} · ${fecha}`, body_md: body,
+  });
+  if (error) return { ok: false, error: error.message };
+  await fxPatch(orgId, { 'fx.last_checkin_at': new Date().toISOString() });
+  refresh();
+  return { ok: true, reply };
 }

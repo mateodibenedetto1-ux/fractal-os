@@ -36,6 +36,7 @@ export default async function Overview({ params }: { params: Promise<{ slug: str
             <select className="select" name="segment" defaultValue={org.segment ?? 'b2b'}>
               <option value="b2b">B2B</option>
               <option value="consulting">Consulting</option>
+              <option value="fractal">Alumno Fractal</option>
             </select>
           </label>
           <label className="field">Vertical

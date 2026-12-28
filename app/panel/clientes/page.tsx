@@ -24,7 +24,7 @@ export default async function Clients({ searchParams }: { searchParams: Promise<
         <a href="#nuevo" className="btn">Nuevo cliente</a>
       </div>
       <nav className="tabs">
-        {[{ k: 'b2b', l: 'B2B' }, { k: 'consulting', l: 'Consulting' }].map((t) => (
+        {[{ k: 'b2b', l: 'B2B' }, { k: 'consulting', l: 'Consulting' }, { k: 'fractal', l: 'Alumnos Fractal' }].map((t) => (
           <Link key={t.k} href={`/panel/clientes?seg=${t.k}`} aria-current={seg === t.k ? 'page' : undefined}>
             {t.l} · {all.filter((c) => (c.segment ?? 'b2b') === t.k).length}
           </Link>
@@ -33,7 +33,7 @@ export default async function Clients({ searchParams }: { searchParams: Promise<
 
       <ul className="list panel" style={{ marginBottom: 32 }}>
         {clients.map((c) => <ClientRow key={c.id} c={c} />)}
-        {!clients.length && <li className="empty">{seg === 'consulting' ? 'Todavía no hay clientes de Consulting. Crealos abajo eligiendo el tipo Consulting.' : 'Todavía no hay clientes B2B.'}</li>}
+        {!clients.length && <li className="empty">{seg === 'consulting' ? 'Todavía no hay clientes de Consulting. Crealos abajo eligiendo el tipo Consulting.' : seg === 'fractal' ? 'Todavía no hay alumnos de Fractal. Crealos abajo eligiendo el tipo Alumno Fractal.' : 'Todavía no hay clientes B2B.'}</li>}
       </ul>
 
       {past.length > 0 && (
@@ -58,6 +58,7 @@ export default async function Clients({ searchParams }: { searchParams: Promise<
               <select className="select" name="segment" defaultValue={seg}>
                 <option value="b2b">B2B · lo hacemos por ellos</option>
                 <option value="consulting">Consulting · lo construyen con nosotros</option>
+                <option value="fractal">Alumno Fractal · programa evergreen</option>
               </select>
             </label>
             <label className="field">Vertical
@@ -103,7 +104,7 @@ function ClientRow({ c, past }: { c: ClientSummary; past?: boolean }) {
               </div>
               <div className="stack" style={{ alignItems: 'flex-end', gap: 6, maxWidth: 180 }}>
                 <Cells done={c.total - c.pending} total={c.total} />
-                <span className="muted small">{past ? `${c.segment === 'consulting' ? 'Consulting' : 'B2B'} · última llamada ${relative(c.lastCallAt)}` : `${c.pending} pendientes · ${relative(c.lastCallAt)}`}</span>
+                <span className="muted small">{past ? `${c.segment === 'consulting' ? 'Consulting' : c.segment === 'fractal' ? 'Alumno Fractal' : 'B2B'} · última llamada ${relative(c.lastCallAt)}` : `${c.pending} pendientes · ${relative(c.lastCallAt)}`}</span>
               </div>
             </Link>
           </li>

@@ -25,7 +25,7 @@ export interface Org {
   last_synced_at?: string | null;
   responsables?: Responsable[];
   notion_client_page?: string | null;
-  segment?: 'b2b' | 'consulting';
+  segment?: 'b2b' | 'consulting' | 'fractal';
   vertical?: string | null;
   workflow?: { dow: number; title: string; side: 'fractal' | 'cliente'; responsable?: string | null }[];
   created_at: string;

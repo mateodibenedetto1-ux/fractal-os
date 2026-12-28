@@ -34,7 +34,9 @@ export default async function PortalLayout({ children, params }: { children: Rea
           <NavLink href={base} exact>Inicio</NavLink>
           {org.segment === 'consulting' && <NavLink href={`${base}/cerebro`}>Segundo cerebro</NavLink>}
           {org.segment === 'consulting' && <NavLink href={`${base}/ia`}>Fractal IA</NavLink>}
-          <NavLink href={`${base}/contenido`}>Contenido</NavLink>
+          {org.segment === 'fractal' && <NavLink href={`${base}/diagnostico`}>Diagnóstico</NavLink>}
+          {org.segment === 'fractal' && <NavLink href={`${base}/checkin`}>Check-in</NavLink>}
+          {org.segment !== 'fractal' && <NavLink href={`${base}/contenido`}>Contenido</NavLink>}
           <NavLink href={`${base}/accionables`}>Accionables</NavLink>
           <NavLink href={`${base}/recursos`}>Recursos</NavLink>
           <NavLink href={`${base}/biblioteca`}>Biblioteca</NavLink>

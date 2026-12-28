@@ -428,3 +428,7 @@ alter table action_items add column if not exists module text;
 
 -- 011: cada reunión del equipo queda también en "Llamadas del equipo" (Notion · Fulfillment)
 alter table calls add column if not exists notion_page text;
+
+-- 021 · Alumnos del programa Fractal (consultoría grupal evergreen)
+alter table organizations drop constraint if exists organizations_segment_check;
+alter table organizations add constraint organizations_segment_check check (segment in ('b2b', 'consulting', 'fractal'));

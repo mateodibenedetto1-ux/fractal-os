@@ -26,6 +26,7 @@ export const demoOrgs: Org[] = [
   org('org-ruta', 'Ruta Coaching', 'ruta-coaching', {
     contact_name: 'Martín', status: 'onboarding', program_month: 1, next_step: 'Completar diagnóstico operativo',
   }),
+  org('org-alumno', 'Sofía Paz', 'sofia-paz', { contact_name: 'Sofía', segment: 'fractal', offer: 'Fractal' }),
 ];
 
 export const demoCalls: Call[] = [
